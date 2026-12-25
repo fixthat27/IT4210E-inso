@@ -1,3 +1,4 @@
+#include <gui/common/Benchmark.hpp>
 #include <gui/model/Model.hpp>
 #ifdef SIMULATOR
 #include <chrono>
@@ -12,6 +13,7 @@ extern uint32_t smokeMilliseconds();
 namespace {
 uint32_t clockMs()
 {
+    if (benchmarkMode) return Benchmark::milliseconds();
 #if defined(SIMULATOR) && defined(RHYTHM_SMOKE)
     return smokeMilliseconds();
 #elif defined(SIMULATOR)

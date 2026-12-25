@@ -1,6 +1,7 @@
 #ifndef FRONTENDAPPLICATION_HPP
 #define FRONTENDAPPLICATION_HPP
 
+#include <gui/common/Benchmark.hpp>
 #include <gui_generated/common/FrontendApplicationBase.hpp>
 
 class FrontendHeap;
@@ -19,6 +20,7 @@ public:
         extern void smokeTick(FrontendApplication&, Model&);
         smokeTick(*this, model);
 #endif
+        if (benchmarkMode) Benchmark::tick(*this, model);
         model.tick();
         FrontendApplicationBase::handleTickEvent();
     }

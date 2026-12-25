@@ -24,6 +24,7 @@
 
 #include "stm32f4xx.h"
 #include <touchgfx/hal/OSWrappers.hpp>
+#include <gui/common/Benchmark.hpp>
 
 extern "C" {
     void     LCD_IO_WriteReg(uint8_t Reg);
@@ -60,6 +61,26 @@ void TouchGFXHAL::taskEntry()
     backPorchExited();
 
     LCD_IO_WriteReg(0x29);
+
+    if (benchmarkMode)
+    {
+        // Count CPU cycles from the refresh until the frame and its DMA2D work are complete.
+        CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+        DWT->CYCCNT = 0;
+        DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+        uint32_t start;
+        do
+        {
+            OSWrappers::waitForVSync();
+            start = DWT->CYCCNT;
+            backPorchExited();
+            flushDMA();
+        } while (!Benchmark::finished(DWT->CYCCNT - start, SystemCoreClock / 1000));
+        for (;;)
+        {
+            OSWrappers::waitForVSync(); // keep the report on the LCD
+        }
+    }
 
     for (;;)
     {
