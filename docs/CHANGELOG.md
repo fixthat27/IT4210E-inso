@@ -2,6 +2,20 @@
 
 The earlier milestones were reconstructed from the `MyApplication_1` project conversation and checked against the workspace. That project had no Git history for assigning commit SHAs or application versions to the milestones. The latest entry appears first. See [changelog.txt](../changelog.txt) for board template releases.
 
+## 2026-12-25 · Faster drawing on Menu and Screen3
+
+### Designer
+
+No Designer change. [Menu](Menu.md) hides `osuHeartBeat` (TextureMapper) at runtime and reads its bitmap and position. The `stageBackground` Box still paints behind [Screen3](Screen3.md).
+
+### Source Code
+
+- The [explanation](Optimization.md) covers the design. [Stage](../TouchGFX/gui/src/screen3_screen/Stage.cpp) redraws only the parts that changed since the last frame. [Screen3View](../TouchGFX/gui/src/screen3_screen/Screen3View.cpp) no longer invalidates the full screen on ticks and clicks. The canvas widgets and their 4,800-byte buffer are gone.
+- [Raster](../TouchGFX/gui/src/common/Raster.cpp) draws circles, arcs, strokes, text and the logo directly into the framebuffer. [SliderCache](../TouchGFX/gui/src/screen3_screen/SliderCache.cpp) draws each slider body once and replays it. [HeartbeatLogo](../TouchGFX/gui/src/menu_screen/HeartbeatLogo.cpp) replaces the texture mapper drawing.
+- [main.c](../Core/Src/main.c) and [osuBootleg.ioc](../osuBootleg.ioc) turn on SDRAM read burst and raise I2C3 from 100 to 400 kHz. [STM32TouchController.cpp](../TouchGFX/target/STM32TouchController.cpp) reports no touch if the controller did not answer at startup, where it used to follow a null pointer. [Makefile](../gcc/Makefile) and the CubeIDE project use `-O2` instead of `-Os`. [STM32F429XX_FLASH.ld](../STM32F429XX_FLASH.ld) checks that SDRAM data stays in one internal bank.
+- A PC benchmark ran the same input through the old and new code with the board's framebuffer layout, double buffering and DMA2D operations. Mean CPU cycles per frame, without DMA2D work, fell from 3,205k to 53k in Bad Apple!!, from 5,405k to 88k in RESPAWN!! and from 751k to 56k in the menu pulse (medians of five runs). DMA2D wrote 74 to 80% fewer pixels in play. These are PC cycles, so the ratios on the board will differ.
+- The benchmark's 2,394 frames were identical whether drawn in part or in full. [Host tests](../tests/gameplay.cpp), the new [slider cache test](../tests/slider_cache.cpp) and the [TouchGFX smoke test](../tests/simulator_smoke.cpp) passed. The simulator and ARM GCC builds linked. RAM use grew by 35,816 bytes and Flash by 22,944 bytes. Nothing was run on a board. Frame time, touch at 400 kHz and SDRAM read burst still need a hardware check.
+
 ## 2026-12-25 · Board benchmark switch
 
 ### Designer

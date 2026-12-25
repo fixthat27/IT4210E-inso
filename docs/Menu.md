@@ -10,7 +10,7 @@ A double tap on [Standby](Standby.md) opens Menu. Tap the pulsing logo to show f
 
 #### Designer
 
-[osuBootleg.touchgfx](../TouchGFX/osuBootleg.touchgfx) layers `menuBackground` (Box, RGB 12/14/30, 320 × 240 at 0,0), four hidden `ButtonWithLabel` widgets, `osuLogoButton` (Button, alpha 0, 176 × 176 at 72,32) and `osuHeartBeat` (TextureMapper, 216 × 216 at 52,12). Both logo widgets use the existing `Osu-Logo1.png`. The nearest-neighbour mapper starts at scale 1.00 with its image at 20,20 and origin at 108,108.
+[osuBootleg.touchgfx](../TouchGFX/osuBootleg.touchgfx) layers `menuBackground` (Box, RGB 12/14/30, 320 × 240 at 0,0), four hidden `ButtonWithLabel` widgets, `osuLogoButton` (Button, alpha 0, 176 × 176 at 72,32) and `osuHeartBeat` (TextureMapper, 216 × 216 at 52,12). Both logo widgets use the existing `Osu-Logo1.png`. The mapper supplies the bitmap and position to the handwritten `HeartbeatLogo` and is hidden at runtime. It starts at scale 1.00 with its image at 20,20 and origin at 108,108.
 
 Each button is 110 × 50 at X = 140 and uses `__generated/alternate_theme_images_widgets_button_regular_height_50_tiny_round_normal.png` for both states. [texts.xml](../TouchGFX/assets/texts/texts.xml) supplies centered white `Typography1` labels.
 
@@ -23,7 +23,7 @@ Each button is 110 × 50 at X = 140 and uses `__generated/alternate_theme_images
 
 #### Source Code
 
-[MenuViewBase.cpp](../TouchGFX/generated/gui_generated/src/menu_screen/MenuViewBase.cpp) generates the widgets. [MenuView.hpp](../TouchGFX/gui/include/gui/menu_screen/MenuView.hpp) and [MenuView.cpp](../TouchGFX/gui/src/menu_screen/MenuView.cpp) bind `menuButtonCallback`. `handleButton()` toggles `Opening` or `Closing` on logo taps. `handleTickEvent()` feeds `cubicEaseOut` into `setMenuPosition()` for 15 ticks. The buttons move to X = 204 and alpha 255. The logo and its touch area move left 58 px. `setMenuButtonsTouchable()` enables the group once expanded.
+[MenuViewBase.cpp](../TouchGFX/generated/gui_generated/src/menu_screen/MenuViewBase.cpp) generates the widgets. [MenuView.hpp](../TouchGFX/gui/include/gui/menu_screen/MenuView.hpp) and [MenuView.cpp](../TouchGFX/gui/src/menu_screen/MenuView.cpp) bind `menuButtonCallback`. `handleButton()` toggles `Opening` or `Closing` on logo taps. `handleTickEvent()` feeds `cubicEaseOut` into `setMenuPosition()` for 15 ticks. The buttons move to X = 204 and alpha 255. The logo and its touch area move left 58 px. `setupScreen()` hides `osuHeartBeat` and inserts `logo` at the same layer. [HeartbeatLogo.cpp](../TouchGFX/gui/src/menu_screen/HeartbeatLogo.cpp) scales the bitmap with `Raster::logo()`, nearest neighbour. `LogoRuns` finds the opaque middle of each bitmap row at setup, so most pixels need no alpha test. The image must stay 176 × 176 ARGB8888. `setMenuButtonsTouchable()` enables the group once expanded.
 
 ## 3. Feature Details
 
@@ -31,11 +31,11 @@ Each button is 110 × 50 at X = 140 and uses `__generated/alternate_theme_images
 
 #### Designer
 
-`osuHeartBeat` uses the shared layout. Designer has no one-shot animation chain.
+`osuHeartBeat` sets the shared layout. Designer has no one-shot animation chain.
 
 #### Source Code
 
-`setupScreen()` sets the base scale to 0.94. `heartbeatPhase` and `heartbeatTicks` drive `updateScale()` independently of the slide. The 42-tick loop uses relative factors 1.20, 1.00, 1.10, 1.00 and 1.00 for 5, 7, 4, 8 and 18 ticks. The reduced base keeps the enlarged logo inside the expanded layout.
+`setupScreen()` sets the base scale to 0.94. `heartbeatPhase` and `heartbeatTicks` drive `logo.updateScale()` independently of the slide. The 42-tick loop uses relative factors 1.20, 1.00, 1.10, 1.00 and 1.00 for 5, 7, 4, 8 and 18 ticks. The reduced base keeps the enlarged logo inside the expanded layout.
 
 ### Play, Edit and Options
 

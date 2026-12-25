@@ -8,19 +8,19 @@ Standalone LCD rhythm game for the STM32F429I-DISC1. Double tap the black screen
 | [Menu](Menu.md) | Pulsing logo, Play, Edit, Options and Exit. |
 | [Screen3](Screen3.md) | Song selection, settings, gameplay, pause and results. |
 
-See the [benchmark guide](Benchmark.md), [changelog](CHANGELOG.md) and [documentation guidelines](../skill.md).
+See the [benchmark guide](Benchmark.md), [why drawing is fast](Optimization.md), [changelog](CHANGELOG.md) and [documentation guidelines](../skill.md).
 
 ## Platform and runtime flow
 
 ### Designer
 
-[osuBootleg.touchgfx](../TouchGFX/osuBootleg.touchgfx) uses TouchGFX Designer 4.27.0, physical size 240 × 320, Landscape orientation, RGB565 and language GB. [texts.xml](../TouchGFX/assets/texts/texts.xml) defines the labels and fonts. [osuBootleg.ioc](../osuBootleg.ioc) retains the STM32F429ZIT6 configuration at 180 MHz, LTDC, DMA2D, FMC/SDRAM, I2C3, SPI5 and CRC.
+[osuBootleg.touchgfx](../TouchGFX/osuBootleg.touchgfx) uses TouchGFX Designer 4.27.0, physical size 240 × 320, Landscape orientation, RGB565 and language GB. [texts.xml](../TouchGFX/assets/texts/texts.xml) defines the labels and fonts. [osuBootleg.ioc](../osuBootleg.ioc) retains the STM32F429ZIT6 configuration at 180 MHz, LTDC, DMA2D, FMC/SDRAM, I2C3, SPI5 and CRC. SDRAM read burst is on. I2C3 runs at 400 kHz, the fast mode the STMPE811 touch controller supports.
 
 ### Source Code
 
 [main.c](../Core/Src/main.c) initializes the LCD, SDRAM and FreeRTOS. [STM32TouchController.cpp](../TouchGFX/target/STM32TouchController.cpp) reads the STMPE811. [FrontendApplication.hpp](../TouchGFX/gui/include/gui/common/FrontendApplication.hpp) retains `model.tick()` followed by the framework's `handleTickEvent()`. Presenters forward input to [Model.cpp](../TouchGFX/gui/src/model/Model.cpp). `clockMs()` uses `HAL_GetTick()` on target and `steady_clock` in the simulator. The separate smoke build supplies its own deterministic clock. Input also samples time so a press is judged at its event timestamp. Paused wall time is discarded. There is no added MCU communication, external audio or auxiliary display path.
 
-[TouchGFXGeneratedHAL.cpp](../TouchGFX/target/generated/TouchGFXGeneratedHAL.cpp) and [TouchGFXHAL.cpp](../TouchGFX/target/TouchGFXHAL.cpp) reserve two framebuffers and animation storage in `TouchGFX_Framebuffer`. [STM32F429XX_FLASH.ld](../STM32F429XX_FLASH.ld) places them in SDRAM. The UI state and pool live in the static [FrontendHeap](../TouchGFX/gui/include/gui/common/FrontendHeap.hpp). CCM stays empty.
+[TouchGFXGeneratedHAL.cpp](../TouchGFX/target/generated/TouchGFXGeneratedHAL.cpp) and [TouchGFXHAL.cpp](../TouchGFX/target/TouchGFXHAL.cpp) reserve two framebuffers and animation storage in `TouchGFX_Framebuffer`. [STM32F429XX_FLASH.ld](../STM32F429XX_FLASH.ld) places them in SDRAM and stops the link if they pass 2 MB. With read burst on, CPU reads that switch between the 2 MB internal banks of the SDRAM can return wrong data (STM32F42xx errata ES0206, 2.3.15). Keep all SDRAM data in the first bank. The UI state and pool live in the static [FrontendHeap](../TouchGFX/gui/include/gui/common/FrontendHeap.hpp). CCM stays empty.
 
 ## Offline conversion
 
@@ -74,9 +74,10 @@ Handwritten header paths below are relative to [gui/include/gui](../TouchGFX/gui
 | Benchmark | `common/Benchmark.hpp/.cpp` | |
 | Model | `model/OsuBeatmapData.hpp/.cpp`, `model/RhythmGame.hpp/.cpp` | `model/Model.hpp/.cpp` |
 | Standby | | `standby_screen/StandbyPresenter.hpp`, `standby_screen/StandbyView.hpp/.cpp` |
-| Menu | | `menu_screen/MenuPresenter.hpp`, `menu_screen/MenuView.cpp` |
-| Screen3 | `screen3_screen/Stage.hpp/.cpp` | `screen3_screen/Screen3Presenter.hpp/.cpp`, `screen3_screen/Screen3View.hpp/.cpp` |
-| Project root | `tools/osu_to_cpp.py`, `tests/gameplay.cpp`, `tests/simulator_smoke.cpp`, `docs/screenshots/*.png` | `docs/README.md`, `docs/CHANGELOG.md`, `docs/Standby.md`, `docs/Menu.md`, `docs/Screen3.md` |
+| Menu | `menu_screen/HeartbeatLogo.hpp/.cpp` | `menu_screen/MenuPresenter.hpp`, `menu_screen/MenuView.hpp/.cpp` |
+| Shared drawing | `common/Raster.hpp/.cpp` | |
+| Screen3 | `screen3_screen/Stage.hpp/.cpp`, `screen3_screen/SliderCache.hpp/.cpp` | `screen3_screen/Screen3Presenter.hpp/.cpp`, `screen3_screen/Screen3View.hpp/.cpp` |
+| Project root | `tools/osu_to_cpp.py`, `tests/gameplay.cpp`, `tests/slider_cache.cpp`, `tests/simulator_smoke.cpp`, `docs/screenshots/*.png` | `docs/README.md`, `docs/CHANGELOG.md`, `docs/Standby.md`, `docs/Menu.md`, `docs/Screen3.md` |
 
 ## Build and verification
 
@@ -97,16 +98,16 @@ arm-none-eabi-size -A build/bin/target.elf
 arm-none-eabi-nm --size-sort -S -C build/bin/target.elf
 ```
 
-The Windows output is `build/bin/simulator.exe`. The target produces `build/bin/target.elf`, `intflash.hex` and `application.map`. The following figures are from the 2026-12-23 GCC build.
+The Windows output is `build/bin/simulator.exe`. The target produces `build/bin/target.elf`, `intflash.hex` and `application.map`. The following figures are from the 2026-12-25 GCC build, which compiles with `-O2`.
 
 | Region | Capacity B | Used B | Free B | Placement |
 |---|---:|---:|---:|---|
-| Internal Flash | 2,097,152 | 426,296 | 1,670,856 | `.text` 159,664 and `.rodata` 47,264 plus vectors, fonts, images, metadata, load images and alignment |
-| Main SRAM | 196,608 | 90,008 | 106,600 | `.data` 348, `.bss` 84,020, scratch 512, reserved heap/stack 5,124 and alignment 4 |
+| Internal Flash | 2,097,152 | 449,248 | 1,647,904 | `.text` 182,844 and `.rodata` 47,036 plus vectors, fonts, images, metadata, load images and alignment |
+| Main SRAM | 196,608 | 125,824 | 70,784 | `.data` 348, `.bss` 119,840, scratch 512 and reserved heap/stack 5,124 |
 | CCM | 65,536 | 0 | 65,536 | No CPU data or DMA buffers |
 | SDRAM | 8,388,608 | 460,800 | 7,927,808 | Two RGB565 frames at `0xD0000000` and `0xD0025800`, animation storage at `0xD004B000` |
 
-`arm-none-eabi-size` reports aggregate text/data/bss of 425,430 / 860 / 549,944. Its BSS includes the 460,800-byte NOLOAD framebuffer region. Use the map for bank accounting. `ExtFlashSection` starts at `0x08037C88` in internal Flash. `osuMaps` starts at `0x080280AC`. The 384-byte active pool and 4,800-byte canvas allocation are included in main RAM. Linker headroom does not measure runtime task stack usage.
+`arm-none-eabi-size` reports aggregate text/data/bss of 448,382 / 860 / 585,760. Its BSS includes the 460,800-byte NOLOAD framebuffer region. Use the map for bank accounting. `osuMaps` starts at `0x0802DBD0`. Main RAM includes the 384-byte active pool, five slider slots of 4,096 bytes, the 14,336-byte circle table and two lists of visible parts. Linker headroom does not measure runtime task stack usage.
 
 #### Board benchmark
 
@@ -123,6 +124,17 @@ g++ -std=c++14 -Wall -Wextra -Werror -O2 -ITouchGFX/gui/include tests/gameplay.c
 
 The test covers rejected taps and drags, wraparound, 100 pause/resume/retry/quit cycles, hit boundaries, note lock, missed slider heads, grades and both complete charts with perfect input and all misses. Peak occupancy was 9 and 11 out of 24. No per-run allocation is present in the game or Model. The host test verifies reset behaviour. Measuring the board heap requires hardware.
 
+#### Slider cache test
+
+Run [slider_cache.cpp](../tests/slider_cache.cpp) after changing charts or slider drawing. It needs the TouchGFX headers. Replace `<framework>` with the generated `Middlewares/ST/touchgfx/framework`.
+
+```powershell
+g++ -std=c++14 -Wall -Wextra -Wno-unused-parameter -Werror -O2 -static -ITouchGFX/gui/include -I<framework>/include tests/slider_cache.cpp TouchGFX/gui/src/common/Raster.cpp TouchGFX/gui/src/screen3_screen/SliderCache.cpp TouchGFX/gui/src/model/RhythmGame.cpp TouchGFX/gui/src/model/OsuBeatmapData.cpp -o TouchGFX/build/slider-cache-test.exe
+.\TouchGFX\build\slider-cache-test.exe
+```
+
+All 321 sliders fit. The largest takes 3,636 of 4,096 bytes. Both charts peak at four of the five slots.
+
 #### TouchGFX smoke test
 
 After the normal simulator build, run the following commands from `TouchGFX/`. [simulator_smoke.cpp](../tests/simulator_smoke.cpp) injects TouchGFX click events with a controlled clock. `RHYTHM_SMOKE` uses separate objects and is absent from the normal simulator and firmware.
@@ -135,7 +147,11 @@ $env:SDL_RENDER_DRIVER='software'
 $env:SDL_AUDIODRIVER='dummy'
 .\smoke.exe
 Get-Content smoke.log -Tail 1
-Get-Content canvas.log
+Copy-Item frames.log partial.log
+$env:SMOKE_FULL='1'
+.\smoke.exe
+Remove-Item Env:SMOKE_FULL
+fc.exe frames.log partial.log
 ```
 
-The 389-frame run passed. It checked entry, both song rows, paused time across 90 seconds, resume, retry, quit, results, options, colour editing and menu navigation. The sampled CWR peak was 2,240 bytes with no split warning after segmentation. [Screenshots](screenshots/) are simulator captures. STM32CubeProgrammer reported no ST-Link. Physical touch accuracy, frame rate, on-device memory monitoring and actual panel behaviour remain unverified.
+The 389-frame run passed. It checked entry, both song rows, paused time across 90 seconds, resume, retry, quit, results, options, colour editing and menu navigation. `frames.log` holds a hash of each of the 388 frames after the first. The second run redraws the whole screen each tick, and the two logs must match. They matched on 2026-12-25. [Screenshots](screenshots/) are simulator captures. STM32CubeProgrammer reported no ST-Link. Physical touch accuracy, frame rate, on-device memory monitoring and actual panel behaviour remain unverified.

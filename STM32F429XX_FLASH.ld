@@ -82,6 +82,8 @@ SECTIONS
   {
     *(TouchGFX_Framebuffer)
   } >SDRAM
+  /* SDRAM read bursts are only safe for the CPU within one 2 MB internal bank (ES0206, 2.3.15) */
+  ASSERT(ADDR(TouchGFX_Framebuffer) + SIZEOF(TouchGFX_Framebuffer) <= ORIGIN(SDRAM) + 2M, "SDRAM data crosses an internal bank")
 }
 
 /* Define specific placement of memory areas */
