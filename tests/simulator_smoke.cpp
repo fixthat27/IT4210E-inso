@@ -8,6 +8,21 @@ uint32_t smokeMilliseconds();
 static uint32_t now;
 uint32_t smokeMilliseconds() { return now; }
 
+// Exposes the frame on display. Set SMOKE_FULL to redraw everything each tick: frames.log must not change.
+struct Display : HALSDL2 { using HALSDL2::getTFTFrameBuffer; };
+
+static void logFrame(FrontendApplication& app, int frame)
+{
+    static FILE* log = std::fopen("frames.log", "w");
+    static const bool full = std::getenv("SMOKE_FULL") != nullptr;
+    const uint16_t* const pixels = (static_cast<HALSDL2*>(HAL::getInstance())->*(&Display::getTFTFrameBuffer))();
+    uint32_t hash = 2166136261u;
+    for (unsigned i=0; i<240u*320u; ++i) hash = (hash ^ pixels[i])*16777619u;
+    std::fprintf(log, "%d %08lx\n", frame, (unsigned long)hash);
+    std::fflush(log);
+    if (full) app.invalidate();
+}
+
 void smokeTick(FrontendApplication& app, Model& model)
 {
     static int frame;
@@ -28,6 +43,7 @@ void smokeTick(FrontendApplication& app, Model& model)
         }
     };
     if (!frame) std::freopen("canvas.log", "w", stdout);
+    if (frame) logFrame(app, frame); // nothing is on display before the first tick
     now += 20;
     const RhythmGame& g = model.game();
     std::fprintf(log, "%d %d %lu %u\n", frame, int(model.phase()), (unsigned long)g.time, g.used);

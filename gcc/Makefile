@@ -135,13 +135,13 @@ c_compiler_options += \
     -mthumb -fno-exceptions \
     -mno-thumb-interwork -std=gnu11 \
     $(no_libs) \
-    -Os -fno-strict-aliasing -fdata-sections -ffunction-sections
+    -O2 -fno-strict-aliasing -fdata-sections -ffunction-sections
 
 cpp_compiler := arm-none-eabi-g++
 cpp_compiler_options += \
     -g -mthumb \
     -mno-thumb-interwork -fno-rtti -fno-exceptions  \
-    -Os -fno-strict-aliasing -fdata-sections -ffunction-sections
+    -O2 -fno-strict-aliasing -fdata-sections -ffunction-sections
 
 linker := arm-none-eabi-g++
 linker_options += \

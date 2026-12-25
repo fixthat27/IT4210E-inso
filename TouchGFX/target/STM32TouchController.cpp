@@ -123,6 +123,12 @@ void BSP_TS_GetState(TS_StateTypeDef* TsState)
     static uint32_t _x = 0, _y = 0;
     uint16_t xDiff, yDiff, x, y, xr, yr;
 
+    if (!TsDrv) // the controller did not answer at startup
+    {
+        TsState->TouchDetected = 0;
+        return;
+    }
+
     TsState->TouchDetected = TsDrv->DetectTouch(TS_I2C_ADDRESS);
 
     if (TsState->TouchDetected)

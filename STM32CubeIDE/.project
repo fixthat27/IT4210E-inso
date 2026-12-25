@@ -330,6 +330,11 @@
 			<locationURI>PARENT-1-PROJECT_LOC/TouchGFX/gui/src/common/FrontendApplication.cpp</locationURI>
 		</link>
 		<link>
+			<name>Application/User/gui/HeartbeatLogo.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/TouchGFX/gui/src/menu_screen/HeartbeatLogo.cpp</locationURI>
+		</link>
+		<link>
 			<name>Application/User/gui/MenuPresenter.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-1-PROJECT_LOC/TouchGFX/gui/src/menu_screen/MenuPresenter.cpp</locationURI>
@@ -350,6 +355,11 @@
 			<locationURI>PARENT-1-PROJECT_LOC/TouchGFX/gui/src/model/OsuBeatmapData.cpp</locationURI>
 		</link>
 		<link>
+			<name>Application/User/gui/Raster.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/TouchGFX/gui/src/common/Raster.cpp</locationURI>
+		</link>
+		<link>
 			<name>Application/User/gui/RhythmGame.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-1-PROJECT_LOC/TouchGFX/gui/src/model/RhythmGame.cpp</locationURI>
@@ -363,6 +373,11 @@
 			<name>Application/User/gui/Screen3View.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-1-PROJECT_LOC/TouchGFX/gui/src/screen3_screen/Screen3View.cpp</locationURI>
+		</link>
+		<link>
+			<name>Application/User/gui/SliderCache.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/TouchGFX/gui/src/screen3_screen/SliderCache.cpp</locationURI>
 		</link>
 		<link>
 			<name>Application/User/gui/Stage.cpp</name>

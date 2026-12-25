@@ -2,33 +2,32 @@
 #include <texts/TextKeysAndLanguages.hpp>
 #include <touchgfx/Color.hpp>
 #include <touchgfx/TypedText.hpp>
-#include <touchgfx/canvas_widget_renderer/CanvasWidgetRenderer.hpp>
-#include <touchgfx/widgets/Box.hpp>
-#include <touchgfx/widgets/canvas/Circle.hpp>
-#include <touchgfx/widgets/canvas/Line.hpp>
-#include <touchgfx/widgets/canvas/PainterRGB565.hpp>
+#include <math.h>
+#include <string.h>
 
 using namespace touchgfx;
 
 namespace {
-alignas(4) uint8_t canvasBuffer[320 * 3 * 5];
 constexpr unsigned white = 0xF6F8FF, muted = 0xB1B8D4, pink = 0xFF598C, mint = 0x57EBD4;
 constexpr unsigned navy = 0x191D36, ink = 0x11162B, blue = 0x3563AF, orange = 0xFF9754;
+constexpr unsigned background = 0x0C0E1E; // stageBackground in Designer
 constexpr unsigned colours[] = {0xFF5A99, 0x31C8DF, 0x9C7AFF, 0xFFA34F};
+
+typedef Stage::Piece Piece;
 
 colortype rgb(unsigned c) { return Color::getColorFromRGB(c >> 16, c >> 8, c); }
 
-// Fade against stageBackground once so overlapping round caps do not build up opacity.
-unsigned trackColour(unsigned colour, unsigned alpha)
+unsigned mix(unsigned over, unsigned under, unsigned alpha)
 {
-    const unsigned bg = 0x0C0E1E;
     unsigned blended = 0;
     for (int shift=0; shift<=16; shift+=8) {
-        const unsigned component = ((colour >> shift) & 255)*alpha + ((bg >> shift) & 255)*(255-alpha);
+        const unsigned component = ((over >> shift) & 255)*alpha + ((under >> shift) & 255)*(255-alpha);
         blended |= (component / 255) << shift;
     }
     return blended;
 }
+
+int textHeight(int font) { return font == T_RANKING ? 52 : font == T_HEADING ? 26 : 20; }
 
 // Small fixed-size decimal labels. No printf, heap or float formatting in the HUD.
 struct Label {
@@ -45,99 +44,49 @@ struct Label {
     Label& decimal(unsigned n) { return number(n / 100).add('.').number(n % 100, 2); }
 };
 
-// One set of reusable drawing primitives for the entire visible pool.
+// Draws one dirty rectangle. Shapes and text go through the rasteriser, large and translucent fills through TouchGFX.
 class Frame {
 public:
-    Frame(const Model& model, const Rect& clip) : m(model), g(model.game()), area(clip)
-    {
-        circle.setPosition(0, 0, 320, 240);
-        circle.setPainter(painter);
-        line.setPosition(0, 0, 320, 240);
-        line.setPainter(painter);
-        line.setLineEndingStyle(Line::ROUND_CAP_ENDING);
-    }
+    Frame(const Model& model, const SliderCache& cache, const Stage::Pieces& pieces, const Rect& clip)
+        : m(model), g(model.game()), sliders(cache), visible(pieces), area(clip), raster(clip) {}
     void render();
 
 private:
     const Model& m;
     const RhythmGame& g;
+    const SliderCache& sliders;
+    const Stage::Pieces& visible;
     Rect area;
-    Box box;
-    Circle circle;
-    Line line;
-    PainterRGB565 painter;
+    Raster raster;
     void fill(int x, int y, int w, int h, unsigned colour, int alpha = 255)
     {
-        Rect r = area & Rect(x, y, w, h);
+        const Rect r = area & Rect(x, y, w, h);
         if (r.isEmpty() || !alpha) return;
-        box.setPosition(r.x, r.y, r.width, r.height);
-        box.setColor(rgb(colour));
-        box.setAlpha(alpha);
-        box.draw(Rect(0, 0, r.width, r.height));
+        if (alpha == 255 && r.area() <= 1024) { // cheaper than a DMA2D transfer and its interrupt
+            raster.fill(x, y, w, h, colour);
+            return;
+        }
+        raster.release();
+        HAL::lcd().fillRect(r, rgb(colour), alpha);
     }
     void text(int x, int y, int w, const char* s, unsigned colour = white, int font = T_BODY,
               Alignment align = LEFT, int alpha = 255)
     {
-        Rect bounds(x, y, w, font == T_RANKING ? 52 : font == T_HEADING ? 26 : 20);
-        Rect dirty = area & bounds;
-        if (dirty.isEmpty() || !alpha) return;
-        dirty.x -= x;
-        dirty.y -= y;
-        Unicode::UnicodeChar buf[48];
-        Unicode::fromUTF8(reinterpret_cast<const uint8_t*>(s), buf, 48);
-        LCD::StringVisuals style(TypedText(font).getFont(), rgb(colour), alpha, align, 0,
-                                 TEXT_ROTATE_0, TEXT_DIRECTION_LTR, 0);
-        HAL::lcd().drawString(bounds, dirty, style, buf);
-    }
-    void disk(int x, int y, int r, unsigned colour, int width = 0, int alpha = 255, int arc = 360)
-    {
-        int extent = r + width/2 + 2;
-        Rect clip = area & Rect(x-extent, y-extent, extent*2, extent*2);
-        if (clip.isEmpty() || !alpha || arc <= 0) return;
-        painter.setColor(rgb(colour));
-        circle.setCircle(x, y, r);
-        circle.setLineWidth(width);
-        circle.setAlpha(alpha);
-        // Bound the outline of each arc to fit the 4800-byte canvas buffer.
-        if (width && r > 18) {
-            const int step = r <= 34 ? 180 : r <= 54 ? 90 : 60;
-            circle.setCapPrecision(0);
-            for (int start = 0; start < arc; start += step) {
-                circle.setArc(start, start+step > arc ? arc : start+step);
-                circle.draw(clip);
-            }
-        } else if (!width && r > 34) {
-            circle.setArc(0, arc);
-            for (int u=-1; u<=0; ++u)
-                for (int v=-1; v<=0; ++v) {
-                    const Rect part = clip & Rect(x+u*extent, y+v*extent, extent, extent);
-                    if (!part.isEmpty()) circle.draw(part);
-                }
-        } else {
-            circle.setArc(0, arc);
-            circle.draw(clip);
-        }
-    }
-    void stroke(int x, int y, int x2, int y2, int width, unsigned colour, int alpha = 255)
-    {
-        if (x == x2 && y == y2) return;
-        painter.setColor(rgb(colour));
-        line.setLine(x, y, x2, y2);
-        line.setLineWidth(width);
-        line.setAlpha(alpha);
-        line.draw(area);
+        const Rect bounds(x, y, w, textHeight(font));
+        if (area.intersect(bounds)) raster.text(bounds, s, *TypedText(font).getFont(), align, colour, alpha);
     }
     void star(int x, int y, unsigned colour)
     {
+        if (!area.intersect(Rect(x-9, y-10, 18, 18))) return;
         static const int8_t path[][2] = {{0,-7},{4,5},{-6,-2},{6,-2},{-4,5},{0,-7}};
         for (unsigned i=1; i<6; ++i)
-            stroke(x+path[i-1][0], y+path[i-1][1], x+path[i][0], y+path[i][1], 2, colour);
+            raster.stroke(x+path[i-1][0], y+path[i-1][1], x+path[i][0], y+path[i][1], 2, colour);
     }
     void library();
     void panel();
     void play();
-    void note(const RhythmGame::Active&);
-    void track(const OsuHitObject&, int radius, unsigned colour, int alpha);
+    void piece(const Piece&);
+    void body(const Piece&);
     void pause();
     void results();
 };
@@ -209,150 +158,92 @@ void Frame::panel()
     text(34, 169, 252, "Close", mint, T_STRONG, CENTER);
 }
 
-void Frame::track(const OsuHitObject& o, int radius, unsigned colour, int alpha)
+// The body is opaque: fading against the background avoids blending where parts overlap.
+void Frame::body(const Piece& p)
 {
+    const uint8_t* const shape = sliders.find(p.value);
+    if (!shape) return;
+    raster.slider(shape, mix(0xA7B9D2, background, p.alpha), mix(0x262E4A, background, p.alpha));
+    const OsuHitObject& o = g.chart->objects[p.value];
     const OsuSlider& s = g.chart->sliders[o.aux];
-    const OsuPoint* points = g.chart->points + s.first;
-    const uint32_t elapsed = g.time < o.time_ms ? 0 : g.time-o.time_ms;
-    // Short, round-capped segments keep canvas scratch use independent of path length.
-    for (int pass=0; pass<2; ++pass) {
-        const unsigned tint = trackColour(pass ? 0x262E4A : 0xA7B9D2, alpha);
-        for (unsigned i=0; i+1<s.count; ) {
-            // Merge straight runs only if every skipped sample stays within one LCD pixel.
-            unsigned j = i+1;
-            while (j+1 < s.count && j-i < 4) {
-                const int dx = points[j+1].x-points[i].x, dy = points[j+1].y-points[i].y;
-                if (dx*dx+dy*dy > 32*32) break;
-                const int n = int(j+1-i);
-                bool straight = true;
-                for (int k=1; k<n; ++k) {
-                    const int ex = (points[i+k].x-points[i].x)*n - dx*k;
-                    const int ey = (points[i+k].y-points[i].y)*n - dy*k;
-                    if (ex*ex + ey*ey > 4*n*n) straight = false;
-                }
-                if (!straight) break;
-                ++j;
-            }
-            stroke(g.x(points[i].x), g.y(points[i].y), g.x(points[j].x), g.y(points[j].y),
-                   2*radius - 4*pass, tint);
-            i = j;
-        }
-    }
     for (unsigned tick=1; tick<=s.ticksPerSpan; ++tick) {
-        const OsuPoint p = g.ball(o, g.partTime(s, o.slides, tick));
-        disk(g.x(p.x), g.y(p.y), 3, white, 0, alpha);
-    }
-    const unsigned span = elapsed * o.slides / s.duration_ms;
-    if (span + 1 < o.slides) {
-        const OsuPoint p = points[(span & 1) ? 0 : s.count-1];
-        const int x = g.x(p.x), y = g.y(p.y);
-        const OsuPoint next = points[(span & 1) ? 1 : s.count-2];
-        const int dx = next.x-p.x, dy = next.y-p.y;
-        const int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
-        const int scale = ax + ay ? ax + ay : 1;
-        const int u = 6*dx / scale, v = 6*dy / scale;
-        stroke(x-u+v, y-v-u, x+u, y+v, 3, white, alpha);
-        stroke(x+u, y+v, x-u-v, y-v+u, 3, white, alpha);
-    }
-    if (g.time >= o.time_ms) {
-        const OsuPoint p = g.ball(o, elapsed);
-        disk(g.x(p.x), g.y(p.y), radius*2, colour, 2, 190);
-        disk(g.x(p.x), g.y(p.y), radius-4, colour);
-        disk(g.x(p.x), g.y(p.y), radius-5, white, 2);
-        disk(g.x(p.x), g.y(p.y), 4, white);
+        const OsuPoint at = g.ball(o, g.partTime(s, o.slides, tick));
+        raster.disk(g.x(at.x), g.y(at.y), 3, white, p.alpha);
     }
 }
 
-void Frame::note(const RhythmGame::Active& a)
+void Frame::piece(const Piece& p)
 {
-    const OsuHitObject& o = g.chart->objects[a.index];
-    const int r = (g.chart->radius100 + 100) / 200;
-    const int x = g.x(o.x), y = g.y(o.y);
-    const unsigned colour = colours[(a.colour + m.palette()) % 4];
-    if (a.resolvedAt) {
-        const int age = g.time - a.resolvedAt;
-        int bx=x, by=y;
-        if (o.type_flags & OsuHitObject::Slider) {
-            const OsuPoint p = g.ball(o, g.chart->sliders[o.aux].duration_ms);
-            bx = g.x(p.x);
-            by = g.y(p.y);
-        }
-        const int alpha = 255 - age*255 / g.FadeMs;
-        const unsigned tint = a.result == 300 ? mint : a.result == 100 ? 0x90BFFF :
-                              a.result ? 0xFFE085 : pink;
-        disk(bx, by, r+age/17, tint, 2, alpha/2);
-        text(bx-25, by-10-age/38, 50, a.result ? Label().number(a.result).data : "Miss",
-             tint, T_STRONG, CENTER, alpha);
-        return;
+    const int x = p.x, y = p.y, size = p.size, alpha = p.alpha;
+    switch (p.kind) {
+    case Piece::Guide: {
+        // From chart coordinates, leading the eye between successive notes
+        const int dx = int16_t(p.value >> 16) - x, dy = int16_t(p.value) - y;
+        for (int k=1; k<9; ++k) raster.disk(g.x(x + dx*k/9), g.y(y + dy*k/9), 2, muted, alpha);
+        break;
     }
-    const int preempt = g.chart->preempt_ms;
-    const int left = g.time < o.time_ms ? int(o.time_ms-g.time) : 0;
-    const int alpha = preempt-left < 170 ? (preempt-left)*255/170 : 255;
-    if (o.type_flags & OsuHitObject::Spinner) {
-        const uint32_t end = g.chart->spinners[o.aux].end_ms;
-        const int remaining = g.time < o.time_ms ? 360 : 360*(end-g.time)/(end-o.time_ms);
-        disk(x, y, 69, navy, 0, alpha);
-        disk(x, y, 69, colour, 5, alpha, remaining);
-        const int rotation = int(g.spin.radians * 57.29578f) / g.requiredTurns(o);
-        disk(x, y, 52, mint, 6, alpha, rotation > 360 ? 360 : rotation);
+    case Piece::Body: body(p); break;
+    case Piece::Arrow: {
+        const int u = int16_t(p.value >> 16), v = int16_t(p.value);
+        raster.stroke(x-u+v, y-v-u, x+u, y+v, 3, white, alpha);
+        raster.stroke(x+u, y+v, x-u-v, y-v+u, 3, white, alpha);
+        break;
+    }
+    case Piece::Ball:
+        raster.ring(x, y, size*2, 2, p.colour, alpha);
+        raster.disk(x, y, size-4, p.colour);
+        raster.ring(x, y, size-5, 2, white);
+        raster.disk(x, y, 4, white);
+        break;
+    case Piece::Head:
+        raster.disk(x, y, size, p.colour, alpha);
+        raster.ring(x, y, size-1, 2, white, alpha);
+        if (alpha == 255) raster.disk(x, y, size-4, mix(ink, p.colour, 85));
+        else raster.disk(x, y, size-4, ink, alpha/3);
+        text(x-19, y-10, 38, Label().number(p.value).data, white, T_STRONG, CENTER, alpha);
+        break;
+    case Piece::Ring: raster.ring(x, y, size, 2, p.colour, alpha); break;
+    case Piece::Burst:
+        raster.ring(x, y, size, 2, p.colour, alpha/2);
+        text(x-25, y-10-int(p.value >> 16), 50, p.value & 0xFFFF ? Label().number(p.value & 0xFFFF).data : "Miss",
+             p.colour, T_STRONG, CENTER, alpha);
+        break;
+    case Piece::Disk: raster.disk(x, y, size, p.colour, alpha); break;
+    case Piece::Arc: raster.ring(x, y, size, p.value >> 16, p.colour, alpha, p.value & 0xFFFF); break;
+    case Piece::Turns:
         text(x-46, y-22, 92, "SPIN", white, T_HEADING, CENTER, alpha);
-        text(x-46, y+4, 92, Label().number(unsigned(g.spin.radians/6.2831853f)).add('/').number(g.requiredTurns(o)).data,
+        text(x-46, y+4, 92, Label().number(p.value >> 16).add('/').number(p.value & 0xFFFF).data,
              mint, T_STRONG, CENTER, alpha);
-        return;
+        break;
+    case Piece::Health:
+        fill(7, 8, 102, 8, navy);
+        fill(8, 9, size, 6, p.colour);
+        break;
+    case Piece::Points: text(x, y, 94, Label().number(p.value, 8).data, white, T_STRONG, RIGHT); break;
+    case Piece::Accuracy: text(x, y, 73, Label().decimal(p.value).add('%').data, mint, T_STRONG, RIGHT); break;
+    case Piece::PauseButton:
+        fill(Model::PauseX, 0, 32, Model::PauseHeight, navy);
+        fill(298, 9, 4, 14, white);
+        fill(306, 9, 4, 14, white);
+        break;
+    case Piece::Combo: text(x, y, 110, Label().number(p.value).add('x').data, white, T_HEADING); break;
+    case Piece::Progress:
+        fill(0, 238, 320, 2, navy);
+        fill(0, 238, size, 2, pink);
+        break;
+    case Piece::Title: text(0, y, 320, g.chart->title, white, T_HEADING, CENTER, alpha); break;
+    case Piece::Ready: text(0, y, 320, "GET READY", mint, T_STRONG, CENTER, alpha); break;
+    case Piece::Countdown:
+        fill(105, 153, 110, 3, navy, alpha);
+        fill(105, 153, size, 3, mint, alpha);
+        break;
     }
-    if (o.type_flags & OsuHitObject::Slider) {
-        track(o, r, colour, alpha);
-        if (a.headChecked || g.time >= o.time_ms) return;
-    }
-    disk(x, y, r, colour, 0, alpha);
-    disk(x, y, r-1, white, 2, alpha);
-    disk(x, y, r-4, ink, 0, alpha/3);
-    text(x-19, y-10, 38, Label().number(a.number).data, white, T_STRONG, CENTER, alpha);
-    if (left) disk(x, y, r + 3*r*left/preempt, colour, 2, alpha);
 }
 
 void Frame::play()
 {
-    if (m.guides()) {
-        // Lead the eye between successive notes, behind the hit circles.
-        const OsuHitObject* previous = nullptr;
-        for (unsigned i=0; i<g.used; ++i) {
-            if (g.pool[i].resolvedAt) continue;
-            const OsuHitObject& o = g.chart->objects[g.pool[i].index];
-            if (o.type_flags & OsuHitObject::Spinner) break;
-            if (previous) {
-                if (!(o.type_flags & OsuHitObject::NewCombo)) {
-                    OsuPoint start = {previous->x, previous->y};
-                    if (previous->type_flags & OsuHitObject::Slider)
-                        start = g.ball(*previous, g.chart->sliders[previous->aux].duration_ms);
-                    for (int k=1; k<9; ++k)
-                        disk(g.x(start.x + (o.x-start.x)*k/9), g.y(start.y + (o.y-start.y)*k/9), 2, muted, 0, 115);
-                }
-                break;
-            }
-            previous = &o;
-        }
-    }
-    for (int i=int(g.used)-1; i>=0; --i) note(g.pool[i]);
-    const Score& score = g.score;
-    fill(7, 8, 102, 8, navy);
-    fill(8, 9, score.hp/10, 6, score.hp > 250 ? mint : pink);
-    text(112, 3, 94, Label().number(score.points, 8).data, white, T_STRONG, RIGHT);
-    text(208, 3, 73, Label().decimal(score.accuracy()).add('%').data, mint, T_STRONG, RIGHT);
-    fill(Model::PauseX, 0, 32, Model::PauseHeight, navy);
-    fill(298, 9, 4, 14, white);
-    fill(306, 9, 4, 14, white);
-    text(8, 212, 110, Label().number(score.combo).add('x').data, white, T_HEADING);
-    fill(0, 238, 320, 2, navy);
-    fill(0, 238, 320*(g.time < g.chart->end_ms ? g.time : g.chart->end_ms)/g.chart->end_ms, 2, pink);
-    const int until = int(g.chart->objects[0].time_ms) - int(g.chart->preempt_ms) - int(g.time);
-    if (until > 0) {
-        const int alpha = until < 250 ? until*255/250 : 255;
-        text(0, 86, 320, g.chart->title, white, T_HEADING, CENTER, alpha);
-        text(0, 122, 320, "GET READY", mint, T_STRONG, CENTER, alpha);
-        fill(105, 153, 110, 3, navy, alpha);
-        fill(105, 153, 110 * until / (g.chart->objects[0].time_ms - g.chart->preempt_ms), 3, mint, alpha);
-    }
+    for (unsigned i=0; i<visible.count; ++i)
+        if (area.intersect(visible.list[i].bounds)) piece(visible.list[i]);
 }
 
 void Frame::pause()
@@ -373,8 +264,8 @@ void Frame::results()
     const Score& s = g.score;
     text(12, 10, 296, g.chart->title, white, T_HEADING);
     fill(12, 42, 296, 2, pink);
-    disk(66, 109, 47, navy);
-    disk(66, 109, 47, mint, 3);
+    raster.disk(66, 109, 47, navy);
+    raster.ring(66, 109, 47, 3, mint);
     text(13, 82, 106, s.grade(), white, T_RANKING, CENTER);
     text(128, 52, 178, Label().number(s.points,8).data, white, T_HEADING);
     text(128, 81, 90, Label().decimal(s.accuracy()).add('%').data, mint, T_STRONG);
@@ -405,7 +296,7 @@ void Frame::render()
         if (t < 128) {
             library();
             fill(0, 0, 320, 240, 0, t*2);
-            disk(160, 120, 18 + t/2, pink, 4, 254-2*t);
+            raster.ring(160, 120, 18 + t/2, 4, pink, 254-2*t);
         } else {
             play();
             fill(0, 0, 320, 240, 0, 2*(255-t));
@@ -418,20 +309,274 @@ void Frame::render()
     default: break;
     }
 }
+
+// Lists the visible parts of a running game from back to front.
+class Composer {
+public:
+    Composer(const Model& model, const SliderCache& cache, Stage::Pieces& out)
+        : m(model), g(model.game()), sliders(cache), pieces(out) { pieces.count = 0; }
+    void compose();
+
+private:
+    const Model& m;
+    const RhythmGame& g;
+    const SliderCache& sliders;
+    Stage::Pieces& pieces;
+    uint32_t order = 0;
+
+    Piece& add(Piece::Kind kind, int x, int y, int size, unsigned colour, int alpha, uint32_t value, const Rect& bounds)
+    {
+        Piece& p = pieces.list[pieces.count++];
+        memset(static_cast<void*>(&p), 0, sizeof(p)); // pieces are compared as bytes
+        p.order = order++;
+        p.kind = kind;
+        p.x = x;
+        p.y = y;
+        p.size = size;
+        p.colour = colour;
+        p.alpha = alpha;
+        p.value = value;
+        p.bounds = bounds;
+        return p;
+    }
+    // Something round that reaches this far from its centre
+    void round(Piece::Kind kind, int x, int y, int size, int reach, unsigned colour, int alpha, uint32_t value = 0)
+    {
+        add(kind, x, y, size, colour, alpha, value, Rect(x-reach, y-reach, 2*reach, 2*reach));
+    }
+    void guide();
+    void note(const RhythmGame::Active&);
+    void slider(const OsuHitObject&, unsigned index, int r, unsigned colour, int alpha);
+    void hud();
+};
+
+void Composer::guide()
+{
+    const OsuHitObject* previous = nullptr;
+    for (unsigned i=0; i<g.used; ++i) {
+        if (g.pool[i].resolvedAt) continue;
+        const OsuHitObject& o = g.chart->objects[g.pool[i].index];
+        if (o.type_flags & OsuHitObject::Spinner) return;
+        if (previous) {
+            if (o.type_flags & OsuHitObject::NewCombo) return;
+            OsuPoint start = {previous->x, previous->y};
+            if (previous->type_flags & OsuHitObject::Slider)
+                start = g.ball(*previous, g.chart->sliders[previous->aux].duration_ms);
+            const int x = g.x(start.x), y = g.y(start.y), x2 = g.x(o.x), y2 = g.y(o.y);
+            const int left = x < x2 ? x : x2, top = y < y2 ? y : y2;
+            const int w = x < x2 ? x2-x : x-x2, h = y < y2 ? y2-y : y-y2;
+            add(Piece::Guide, start.x, start.y, 0, muted, 115, uint32_t(uint16_t(o.x)) << 16 | uint16_t(o.y),
+                Rect(left-3, top-3, w+6, h+6));
+            return;
+        }
+        previous = &o;
+    }
+}
+
+void Composer::slider(const OsuHitObject& o, unsigned index, int r, unsigned colour, int alpha)
+{
+    const OsuSlider& s = g.chart->sliders[o.aux];
+    const OsuPoint* points = g.chart->points + s.first;
+    if (const uint8_t* shape = sliders.find(index))
+        add(Piece::Body, 0, 0, 0, 0, alpha, index, SliderShape::bounds(shape));
+    const uint32_t elapsed = g.time < o.time_ms ? 0 : g.time-o.time_ms;
+    const unsigned span = elapsed * o.slides / s.duration_ms;
+    if (span + 1 < o.slides) {
+        const OsuPoint p = points[(span & 1) ? 0 : s.count-1];
+        const OsuPoint next = points[(span & 1) ? 1 : s.count-2];
+        const int dx = next.x-p.x, dy = next.y-p.y;
+        const int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+        const int scale = ax + ay ? ax + ay : 1;
+        round(Piece::Arrow, g.x(p.x), g.y(p.y), 0, 12, white, alpha,
+              uint32_t(uint16_t(6*dx/scale)) << 16 | uint16_t(6*dy/scale));
+    }
+    if (g.time >= o.time_ms) {
+        const OsuPoint p = g.ball(o, elapsed);
+        round(Piece::Ball, g.x(p.x), g.y(p.y), r, 2*r+1, colour, 190);
+    }
+}
+
+void Composer::note(const RhythmGame::Active& a)
+{
+    const OsuHitObject& o = g.chart->objects[a.index];
+    const int r = SliderCache::radius(*g.chart);
+    const int x = g.x(o.x), y = g.y(o.y);
+    const unsigned colour = colours[(a.colour + m.palette()) % 4];
+    if (a.resolvedAt) {
+        const int age = g.time - a.resolvedAt;
+        int bx=x, by=y;
+        if (o.type_flags & OsuHitObject::Slider) {
+            const OsuPoint p = g.ball(o, g.chart->sliders[o.aux].duration_ms);
+            bx = g.x(p.x);
+            by = g.y(p.y);
+        }
+        const unsigned tint = a.result == 300 ? mint : a.result == 100 ? 0x90BFFF :
+                              a.result ? 0xFFE085 : pink;
+        // The ring covers the rising text vertically but can be narrower.
+        const int size = r + age/17, reach = size+1, half = reach > 25 ? reach : 25;
+        add(Piece::Burst, bx, by, size, tint, 255 - age*255/g.FadeMs, uint32_t(age/38) << 16 | a.result,
+            Rect(bx-half, by-reach-2, 2*half, 2*reach+2));
+        return;
+    }
+    const int preempt = g.chart->preempt_ms;
+    const int left = g.time < o.time_ms ? int(o.time_ms-g.time) : 0;
+    const int alpha = preempt-left < 170 ? (preempt-left)*255/170 : 255;
+    if (o.type_flags & OsuHitObject::Spinner) {
+        const uint32_t end = g.chart->spinners[o.aux].end_ms;
+        const int remaining = g.time < o.time_ms ? 360 : 360*(end-g.time)/(end-o.time_ms);
+        const unsigned required = g.requiredTurns(o);
+        const int rotation = int(g.spin.radians * 57.29578f) / int(required);
+        round(Piece::Disk, x, y, 69, 69, navy, alpha);
+        round(Piece::Arc, x, y, 69, 72, colour, alpha, 5u << 16 | remaining);
+        round(Piece::Arc, x, y, 52, 55, mint, alpha, 6u << 16 | (rotation > 360 ? 360 : rotation));
+        add(Piece::Turns, x, y, 0, mint, alpha, uint32_t(g.spin.radians/6.2831853f) << 16 | required,
+            Rect(x-46, y-22, 92, 46));
+        return;
+    }
+    if (o.type_flags & OsuHitObject::Slider) {
+        slider(o, a.index, r, colour, alpha);
+        if (a.headChecked || g.time >= o.time_ms) return;
+    }
+    round(Piece::Head, x, y, r, r > 19 ? r : 19, colour, alpha, a.number);
+    if (left) {
+        const int size = r + 3*r*left/preempt;
+        round(Piece::Ring, x, y, size, size+1, colour, alpha);
+    }
+}
+
+void Composer::hud()
+{
+    const Score& score = g.score;
+    add(Piece::Health, 0, 0, score.hp/10, score.hp > 250 ? mint : pink, 255, 0, Rect(7, 8, 102, 8));
+    add(Piece::Points, 112, 3, 0, white, 255, score.points, Rect(112, 3, 94, 20));
+    add(Piece::Accuracy, 208, 3, 0, mint, 255, score.accuracy(), Rect(208, 3, 73, 20));
+    add(Piece::PauseButton, 0, 0, 0, navy, 255, 0, Rect(Model::PauseX, 0, 32, Model::PauseHeight));
+    add(Piece::Combo, 8, 212, 0, white, 255, score.combo, Rect(8, 212, 110, textHeight(T_HEADING)));
+    add(Piece::Progress, 0, 0, 320*(g.time < g.chart->end_ms ? g.time : g.chart->end_ms)/g.chart->end_ms,
+        pink, 255, 0, Rect(0, 238, 320, 2));
+    const int lead = int(g.chart->objects[0].time_ms) - int(g.chart->preempt_ms), until = lead - int(g.time);
+    if (until > 0) {
+        const int alpha = until < 250 ? until*255/250 : 255;
+        add(Piece::Title, 0, 86, 0, white, alpha, 0, Rect(0, 86, 320, textHeight(T_HEADING)));
+        add(Piece::Ready, 0, 122, 0, mint, alpha, 0, Rect(0, 122, 320, textHeight(T_STRONG)));
+        add(Piece::Countdown, 0, 0, 110*until/lead, mint, alpha, 0, Rect(105, 153, 110, 3));
+    }
+}
+
+void Composer::compose()
+{
+    if (m.guides()) guide();
+    for (int i=int(g.used)-1; i>=0; --i) {
+        order = (0x10000u - g.pool[i].index) * 8; // earlier objects lie on top
+        note(g.pool[i]);
+    }
+    order = 0x10000u*8 + 8;
+    hud();
+}
+
+// A few rectangles. More would redraw fewer pixels but walk the pieces more often.
+class DirtyList {
+public:
+    void add(Rect r)
+    {
+        r &= Rect(0, 0, 320, 240);
+        if (r.isEmpty()) return;
+        for (unsigned i=0; i<count; ++i)
+            if (rects[i].includes(r)) return;
+        rects[count++] = r;
+        if (count <= Max) return;
+        // Merge the pair whose union repaints the least extra area.
+        int least = 0x7FFFFFFF;
+        unsigned first = 0, second = 1;
+        for (unsigned i=0; i<count; ++i)
+            for (unsigned j=i+1; j<count; ++j) {
+                Rect both = rects[i];
+                both.expandToFit(rects[j]);
+                const int waste = both.area() - rects[i].area() - rects[j].area();
+                if (waste < least) {
+                    least = waste;
+                    first = i;
+                    second = j;
+                }
+            }
+        rects[first].expandToFit(rects[second]);
+        rects[second] = rects[--count];
+    }
+    enum { Max = 4 };
+    Rect rects[Max+1];
+    unsigned count = 0;
+};
+
+// Only the ends of an arc move. Returns false when the whole ring has to be redrawn.
+bool addArcEnds(DirtyList& dirty, const Piece& a, const Piece& b)
+{
+    const int from = a.value & 0xFFFF, to = b.value & 0xFFFF, moved = from < to ? to-from : from-to;
+    if (from >= 360 || to >= 360 || !from || !to || moved > 30 || a.alpha != b.alpha || a.colour != b.colour ||
+        (a.value ^ b.value) >> 16) return false;
+    const int margin = int(a.value >> 17) + 5; // half the width, blended edges and the bulge between the ends
+    Rect r;
+    for (int end=0; end<2; ++end) {
+        const float angle = (end ? to : from)*0.01745329252f;
+        r.expandToFit(Rect(a.x + int(a.size*sinf(angle)) - margin, a.y - int(a.size*cosf(angle)) - margin,
+                           2*margin, 2*margin));
+    }
+    dirty.add(r);
+    return true;
+}
 } // namespace
 
 void Stage::setup(const Model& state)
 {
     session = &state;
     setPosition(0, 0, 320, 240);
-    CanvasWidgetRenderer::setupBuffer(canvasBuffer, sizeof(canvasBuffer));
-#ifdef SIMULATOR
-    CanvasWidgetRenderer::setWriteMemoryUsageReport(true);
-#endif
+}
+
+void Stage::invalidateChanges(const Pieces& before, const Pieces& after)
+{
+    DirtyList dirty;
+    unsigned i = 0, j = 0;
+    while (i < before.count || j < after.count) {
+        const Piece* a = i < before.count ? &before.list[i] : nullptr;
+        const Piece* b = j < after.count ? &after.list[j] : nullptr;
+        if (a && b && a->order != b->order) (a->order < b->order ? b : a) = nullptr;
+        if (a) ++i;
+        if (b) ++j;
+        if (a && b) {
+            if (!memcmp(static_cast<const void*>(a), b, sizeof(Piece))) continue;
+            if (a->kind == Piece::Arc && b->kind == Piece::Arc && addArcEnds(dirty, *a, *b)) continue;
+            Rect both = a->bounds;
+            both.expandToFit(b->bounds);
+            if (both.area() <= a->bounds.area() + b->bounds.area()) {
+                dirty.add(both);
+                continue;
+            }
+        }
+        if (a) dirty.add(a->bounds);
+        if (b) dirty.add(b->bounds);
+    }
+    for (unsigned k=0; k<dirty.count; ++k) invalidateRect(dirty.rects[k]);
+}
+
+void Stage::update()
+{
+    const Model::Phase phase = session->phase();
+    const bool running = phase == Model::Phase::Entering || phase == Model::Phase::Playing ||
+                         phase == Model::Phase::Paused;
+    const uint8_t next = current ^ 1;
+    frames[next].count = 0;
+    if (running) {
+        sliders.update(session->game());
+        Composer(*session, sliders, frames[next]).compose();
+    }
+    const uint32_t now = 1u << 31 | uint32_t(phase) << 24 | uint32_t(session->panel()) << 16 |
+                         session->selection() << 8 | session->palette() << 4 | unsigned(session->guides());
+    if (now != signature || phase == Model::Phase::Entering) invalidate();
+    else if (phase == Model::Phase::Playing) invalidateChanges(frames[current], frames[next]);
+    signature = now;
+    current = next;
 }
 
 void Stage::draw(const Rect& dirty) const
 {
-    Frame frame(*session, dirty);
-    frame.render();
+    Frame(*session, sliders, frames[current], dirty).render();
 }

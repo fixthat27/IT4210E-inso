@@ -10,5 +10,4 @@ public:
     void handleDragEvent(const touchgfx::DragEvent&) override;
 private:
     Stage stage;
-    Model::Phase lastPhase = Model::Phase::Idle;
 };

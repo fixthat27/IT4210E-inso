@@ -34,7 +34,11 @@ MenuView::MenuView() : menuButtonCallback(this, &MenuView::handleButton)
 void MenuView::setupScreen()
 {
     MenuViewBase::setupScreen();
-    osuHeartBeat.updateScale(0.94f);
+    // Draw the Designer logo with the faster scaler, at the same place in the stack.
+    logo.setup(osuHeartBeat.getBitmap(), osuHeartBeat.getRect());
+    logo.updateScale(0.94f);
+    osuHeartBeat.setVisible(false);
+    insert(&osuHeartBeat, logo);
     heartbeatPhase = 0;
     heartbeatTicks = 0;
     osuLogoButton.setAction(menuButtonCallback);
@@ -91,17 +95,18 @@ void MenuView::setMenuPosition(int16_t progress)
     const int16_t logoOffset = logoTravel * progress / fullProgress;
     const int16_t buttonX = 140 + buttonTravel * progress / fullProgress;
     const uint8_t buttonAlpha = 255 * progress / fullProgress;
-    osuHeartBeat.moveTo(52 - logoOffset, osuHeartBeat.getY());
+    logo.moveTo(52 - logoOffset, logo.getY());
     osuLogoButton.moveTo(72 - logoOffset, osuLogoButton.getY());
 
     touchgfx::ButtonWithLabel* buttons[] = { &MenuPlayButton, &MenuEditButton, &MenuOptionsButton, &MenuExitButton };
     for (auto* button : buttons)
     {
-        button->invalidate();
+        // moveTo invalidates both places while visible, unless the button only changes opacity.
+        if (progress) button->setVisible(true);
         button->setAlpha(buttonAlpha);
-        button->setVisible(progress != 0);
         button->moveTo(buttonX, button->getY());
         button->invalidate();
+        if (!progress) button->setVisible(false);
     }
 }
 
@@ -117,7 +122,7 @@ void MenuView::handleTickEvent()
     if (startScale != phase.targetScale)
     {
         const float progress = static_cast<float>(heartbeatTicks) / phase.durationTicks;
-        osuHeartBeat.updateScale((startScale + (phase.targetScale - startScale) * progress) * 0.94f);
+        logo.updateScale((startScale + (phase.targetScale - startScale) * progress) * 0.94f);
     }
 
     if (heartbeatTicks == phase.durationTicks)

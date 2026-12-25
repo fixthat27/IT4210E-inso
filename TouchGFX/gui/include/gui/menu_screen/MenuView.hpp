@@ -3,6 +3,7 @@
 
 #include <gui_generated/menu_screen/MenuViewBase.hpp>
 #include <gui/menu_screen/MenuPresenter.hpp>
+#include <gui/menu_screen/HeartbeatLogo.hpp>
 
 class MenuView : public MenuViewBase
 {
@@ -21,6 +22,7 @@ private:
     void setMenuButtonsTouchable(bool touchable);
 
     touchgfx::Callback<MenuView, const touchgfx::AbstractButton&> menuButtonCallback;
+    HeartbeatLogo logo;
     touchgfx::Box fadeOverlay;
     MenuState menuState = MenuState::Collapsed;
     uint16_t animationTick = 0;
