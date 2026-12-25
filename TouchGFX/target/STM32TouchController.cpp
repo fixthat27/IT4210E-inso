@@ -21,6 +21,7 @@
 /* USER CODE BEGIN STM32TouchController */
 #include <STM32TouchController.hpp>
 #include "Components/stmpe811/stmpe811.h"
+#include <gui/common/Benchmark.hpp>
 
 #define TS_I2C_ADDRESS                      0x82
 
@@ -70,7 +71,7 @@ bool STM32TouchController::sampleTouch(int32_t& x, int32_t& y)
      */
     TS_StateTypeDef state;
     BSP_TS_GetState(&state);
-    if (state.TouchDetected)
+    if (state.TouchDetected && !benchmarkMode) // the benchmark sends its own touches
     {
         x = state.X;
         y = state.Y;

@@ -2,6 +2,18 @@
 
 The earlier milestones were reconstructed from the `MyApplication_1` project conversation and checked against the workspace. That project had no Git history for assigning commit SHAs or application versions to the milestones. The latest entry appears first. See [changelog.txt](../changelog.txt) for board template releases.
 
+## 2026-12-25 · Board benchmark switch
+
+### Designer
+
+No Designer change. The benchmark sends touches through [Standby](Standby.md), [Menu](Menu.md) and [Screen3](Screen3.md) without changing them.
+
+### Source Code
+
+- `benchmarkMode` in [Benchmark.hpp](../TouchGFX/gui/include/gui/common/Benchmark.hpp) makes the board play a fixed script and report average, worst and late frames for six scenes. See the [guide](Benchmark.md).
+- [Benchmark.cpp](../TouchGFX/gui/src/common/Benchmark.cpp) holds the script and report. [FrontendApplication.hpp](../TouchGFX/gui/include/gui/common/FrontendApplication.hpp), [Model.cpp](../TouchGFX/gui/src/model/Model.cpp), [TouchGFXHAL.cpp](../TouchGFX/target/TouchGFXHAL.cpp) and [STM32TouchController.cpp](../TouchGFX/target/STM32TouchController.cpp) check the switch. The `osuBootleg Debug` launch turns on semihosting.
+- The ARM GCC build linked with the switch on and off. The full script ran on a PC with the board's framebuffer layout and drew the report. The host tests passed with the switch off. Cycle counting and console printing have not been run on a board.
+
 ## 2026-12-23 · Standalone rhythm game and offline converter
 
 ### Designer

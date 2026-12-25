@@ -8,7 +8,7 @@ Standalone LCD rhythm game for the STM32F429I-DISC1. Double tap the black screen
 | [Menu](Menu.md) | Pulsing logo, Play, Edit, Options and Exit. |
 | [Screen3](Screen3.md) | Song selection, settings, gameplay, pause and results. |
 
-See the [changelog](CHANGELOG.md) and [documentation guidelines](../skill.md).
+See the [benchmark guide](Benchmark.md), [changelog](CHANGELOG.md) and [documentation guidelines](../skill.md).
 
 ## Platform and runtime flow
 
@@ -71,6 +71,7 @@ Handwritten header paths below are relative to [gui/include/gui](../TouchGFX/gui
 | Area | Added or regenerated | Edited |
 |---|---|---|
 | Application | | `common/FrontendApplication.hpp` |
+| Benchmark | `common/Benchmark.hpp/.cpp` | |
 | Model | `model/OsuBeatmapData.hpp/.cpp`, `model/RhythmGame.hpp/.cpp` | `model/Model.hpp/.cpp` |
 | Standby | | `standby_screen/StandbyPresenter.hpp`, `standby_screen/StandbyView.hpp/.cpp` |
 | Menu | | `menu_screen/MenuPresenter.hpp`, `menu_screen/MenuView.cpp` |
@@ -106,6 +107,10 @@ The Windows output is `build/bin/simulator.exe`. The target produces `build/bin/
 | SDRAM | 8,388,608 | 460,800 | 7,927,808 | Two RGB565 frames at `0xD0000000` and `0xD0025800`, animation storage at `0xD004B000` |
 
 `arm-none-eabi-size` reports aggregate text/data/bss of 425,430 / 860 / 549,944. Its BSS includes the 460,800-byte NOLOAD framebuffer region. Use the map for bank accounting. `ExtFlashSection` starts at `0x08037C88` in internal Flash. `osuMaps` starts at `0x080280AC`. The 384-byte active pool and 4,800-byte canvas allocation are included in main RAM. Linker headroom does not measure runtime task stack usage.
+
+#### Board benchmark
+
+Set `benchmarkMode` to `true` in [Benchmark.hpp](../TouchGFX/gui/include/gui/common/Benchmark.hpp) and debug the project to measure frame times. See the [benchmark guide](Benchmark.md).
 
 #### Host regression test
 
