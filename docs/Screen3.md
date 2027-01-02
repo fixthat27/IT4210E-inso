@@ -14,15 +14,29 @@
 
 #### Designer
 
-[osuBootleg.touchgfx](../TouchGFX/osuBootleg.touchgfx) retains the name `Screen3`. `stageBackground` is a 320 × 240 Box at (0,0), RGB 12/14/30. The only interaction is `Navigate` from custom action `closeLibrary` to Menu with `ScreenTransitionNone`. No per-note widgets or background bitmaps are generated.
+[osuBootleg.touchgfx](../STM32/TouchGFX/osuBootleg.touchgfx) retains the name `Screen3`. `stageBackground` is a 320 × 240 Box at (0,0), RGB 12/14/30. The only interaction is `Navigate` from custom action `closeLibrary` to Menu with `ScreenTransitionNone`. No per-note widgets or background bitmaps are generated. The [runtime cursor](README.md#handheld-input) sits above `stage`.
 
-[texts.xml](../TouchGFX/assets/texts/texts.xml) supplies `Body` (Verdana 11), `Strong` (Consolas Bold 15), `Heading` (Consolas Bold 20), `Ranking` (Verdana 40) and `Credit` (Verdana 9). These are 4 bpp bitmap fonts. The variable ASCII labels use glyphs 32–126. Ranking contains the possible grade letters.
+[texts.xml](../STM32/TouchGFX/assets/texts/texts.xml) supplies `Body` (Verdana 11), `Strong` (Consolas Bold 15), `Heading` (Consolas Bold 20), `Ranking` (Verdana 40) and `Credit` (Verdana 9). These are 4 bpp bitmap fonts. The variable ASCII labels use glyphs 32–126. Ranking contains the possible grade letters.
 
 #### Source Code
 
-- [Screen3View.hpp](../TouchGFX/gui/include/gui/screen3_screen/Screen3View.hpp) and [Screen3View.cpp](../TouchGFX/gui/src/screen3_screen/Screen3View.cpp) add `stage` above the generated Box. `handleClickEvent()` and `handleDragEvent()` forward LCD coordinates to [Screen3Presenter::input()](../TouchGFX/gui/include/gui/screen3_screen/Screen3Presenter.hpp) and [Model::input()](../TouchGFX/gui/src/model/Model.cpp). `session()` provides read-only state. [deactivate()](../TouchGFX/gui/src/screen3_screen/Screen3Presenter.cpp) calls `Model::leave()`.
-- [Stage.hpp](../TouchGFX/gui/include/gui/screen3_screen/Stage.hpp) and [Stage.cpp](../TouchGFX/gui/src/screen3_screen/Stage.cpp) implement a full-screen `Widget`. `Frame::render()` dispatches by `Model::Phase`. All rows, dialogs, hit objects, HUD, overlays and result controls share `box` (Box), `circle` (Circle), `line` (Line), `painter` (PainterRGB565) and `LCD::drawString()`. Hit regions are defined by [Model.hpp](../TouchGFX/gui/include/gui/model/Model.hpp) and `Model::input()`. These controls are drawn in C++ and are visible at runtime.
+- [Screen3View.hpp](../STM32/TouchGFX/gui/include/gui/screen3_screen/Screen3View.hpp) and [Screen3View.cpp](../STM32/TouchGFX/gui/src/screen3_screen/Screen3View.cpp) add `stage` above the generated Box. `handleClickEvent()` and `handleDragEvent()` forward LCD coordinates to [Screen3Presenter::input()](../STM32/TouchGFX/gui/include/gui/screen3_screen/Screen3Presenter.hpp) and [Model::input()](../STM32/TouchGFX/gui/src/model/Model.cpp). `session()` provides read-only state. [deactivate()](../STM32/TouchGFX/gui/src/screen3_screen/Screen3Presenter.cpp) calls `Model::leave()`.
+- [Stage.hpp](../STM32/TouchGFX/gui/include/gui/screen3_screen/Stage.hpp) and [Stage.cpp](../STM32/TouchGFX/gui/src/screen3_screen/Stage.cpp) implement a full-screen `Widget`. `Frame::render()` dispatches by `Model::Phase`. All rows, dialogs, hit objects, HUD, overlays and result controls share `box` (Box), `circle` (Circle), `line` (Line), `painter` (PainterRGB565) and `LCD::drawString()`. Hit regions are defined by [Model.hpp](../STM32/TouchGFX/gui/include/gui/model/Model.hpp) and `Model::input()`. These controls are drawn in C++ and are visible at runtime.
 - `Stage::setup()` installs an aligned static `canvasBuffer` of 320 × 3 × 5 = 4,800 bytes. The simulator enables `CanvasWidgetRenderer::setWriteMemoryUsageReport(true)`. `disk()` draws large rings in arcs and large filled circles in quadrants to limit the outline size. `handleTickEvent()` invalidates while entering or playing, on phase changes and in response to click events. See the [clock and build notes](README.md#platform-and-runtime-flow).
+
+`Screen3View::handleTickEvent()` updates `cursorOverlay` during selection, gameplay, pause and results. [Handheld clicks](Inso.md) reach `Model::input()` via the existing click and drag handlers. Hold SW1 to track sliders or spinners. SW2 recenters and cancels an active drag without generating a new hit. Judgement uses the game time at the GUI event, including any correction toward the S3 playback position.
+
+### Score feedback and playback
+
+#### Designer
+
+The existing `stageBackground` Box, runtime `stage` and all LCD controls are unchanged. The external OLED is independent of the TouchGFX canvas.
+
+#### Source Code
+
+[RhythmGame::judge()](../STM32/TouchGFX/gui/src/model/RhythmGame.cpp) records the four most recent final results in `grades`. [FrontendApplication::publishGame()](../STM32/TouchGFX/gui/src/common/FrontendApplication.cpp) sends these with the score, combo, accuracy, chart and game time. The S3 loops a 20 s preview from the selected chart’s `preview_ms` at 40% gain, fades out during the 420 ms intro and keeps playback timestamps disabled until gameplay. Combo increases trigger the local Dracula hitsound. Misses are silent. Playing starts at the reported chart time. Pause silences the track. Resume advances the session ID, retry resets score and time, and results retain the final score. Quit returns the S3 to Ready.
+
+[Model::playbackClock()](../STM32/TouchGFX/gui/src/model/Model.cpp) accepts timestamps only for the current playing session. `advance()` interpolates between reports using HAL ticks and limits each correction to a quarter of the elapsed interval rounded up. It discards stale timing after 150 ms and ignores offsets over 200 ms. The simulator and standalone target use local time. See [feedback wiring and tests](Feedback.md).
 
 ### Chart data and active objects
 
@@ -32,8 +46,8 @@ The playfield uses the existing RGB565 landscape canvas. The software draws at `
 
 #### Source Code
 
-- [OsuBeatmapData.hpp](../TouchGFX/gui/include/gui/model/OsuBeatmapData.hpp) and [OsuBeatmapData.cpp](../TouchGFX/gui/src/model/OsuBeatmapData.cpp) are generated offline by [osu_to_cpp.py](../tools/osu_to_cpp.py). `osuMaps[2]` points to constant tables in internal Flash. [Conversion details](README.md#offline-conversion) include provenance and byte counts.
-- [RhythmGame.hpp](../TouchGFX/gui/include/gui/model/RhythmGame.hpp) and [RhythmGame.cpp](../TouchGFX/gui/src/model/RhythmGame.cpp) store `pool[24]` in the statically allocated Model. Each `Active` record occupies 16 bytes, for 384 bytes total. `advance()` admits entries at preempt, preserves order, and compacts the active prefix after the 320 ms hitburst. It subdivides long deltas into steps up to 50 ms. `next` indexes Flash and `used` counts live records. `reset()` clears the cursor, pool, spin, score, time, HP drain remainder and combo colour.
+- [OsuBeatmapData.hpp](../STM32/TouchGFX/gui/include/gui/model/OsuBeatmapData.hpp) and [OsuBeatmapData.cpp](../STM32/TouchGFX/gui/src/model/OsuBeatmapData.cpp) are generated offline by [osu_to_cpp.py](../STM32/tools/osu_to_cpp.py). `osuMaps[2]` points to constant tables in internal Flash. [Conversion details](README.md#offline-conversion) include provenance and byte counts.
+- [RhythmGame.hpp](../STM32/TouchGFX/gui/include/gui/model/RhythmGame.hpp) and [RhythmGame.cpp](../STM32/TouchGFX/gui/src/model/RhythmGame.cpp) store `pool[24]` in the statically allocated Model. Each `Active` record occupies 16 bytes, for 384 bytes total. `advance()` admits entries at preempt, preserves order, and compacts the active prefix after the 320 ms hitburst. It subdivides long deltas into steps up to 50 ms. `next` indexes Flash and `used` counts live records. `reset()` clears the cursor, pool, spin, score, time, HP drain remainder and combo colour.
 - The earliest unresolved object owns the press. `press()` checks the radius and absolute timing error. A slider or spinner stays locked until its end. Existing combo flags and colour skips drive the numbers and four colours.
 
 ## 3. Feature Details
@@ -58,6 +72,7 @@ All geometry uses the shared Stage primitives. No Designer timelines or sprite s
 
 #### Source Code
 
+- [Bad Apple!! Normal+](https://osu.ppy.sh/beatmapsets/18260#osu/65390) and [RESPAWN!! Normal](https://osu.ppy.sh/beatmapsets/2651862#osu/5995447) have 336 and 204 objects. Both use OD 5 with 50/100/150 ms windows. [RhythmGame::hitRadius()](../STM32/TouchGFX/gui/include/gui/model/RhythmGame.hpp) rounds the chart radius to LCD pixels and adds 2 px. [Drawing](../STM32/TouchGFX/gui/src/screen3_screen/Stage.cpp) and press detection share the resulting 22 and 26 px radii, including slider heads. The [17 × 17 cursor](screenshots/circle.png) stays centered on the input coordinate.
 - `Frame::note()` draws a shrinking approach ring, numbered circle, 170 ms fade-in and a fading 300/100/50/Miss burst. `play()` draws the earliest object last. Optional guide dots lead to the next object of a combo.
 - `Frame::track()` renders the precomputed polyline with round caps. Adjacent samples may share a stroke within one screen pixel of deviation. `RhythmGame::ball()` interpolates the full path in constant time. `partTime()` reverses tick positions on return spans. `slider()` checks the head, held finger within twice the hit radius at ticks, repeats and tail. A lost head or part breaks combo. Ticks grant 10, repeats and tail grant 30. The final judgement is 300 for all parts, 100 for at least half, 50 for any remaining nonzero fraction and Miss for none.
 - `spinner()` measures angular changes outside a 16 px central dead zone, discards jumps of 90 degrees or more, and ends on the source `end_ms`. The local target is the integer number of turns at `2 + 0.2 × OD` turns per second, minimum one. Completion thresholds are 100%, 90% and 75%. A full turn grants 100 points with another 1,000 for extra turns. This is a single-touch implementation.
