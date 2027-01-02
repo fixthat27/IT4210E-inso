@@ -10,9 +10,9 @@ A double tap on [Standby](Standby.md) opens Menu. Tap the pulsing logo to show f
 
 #### Designer
 
-[osuBootleg.touchgfx](../TouchGFX/osuBootleg.touchgfx) layers `menuBackground` (Box, RGB 12/14/30, 320 × 240 at 0,0), four hidden `ButtonWithLabel` widgets, `osuLogoButton` (Button, alpha 0, 176 × 176 at 72,32) and `osuHeartBeat` (TextureMapper, 216 × 216 at 52,12). Both logo widgets use the existing `Osu-Logo1.png`. The nearest-neighbour mapper starts at scale 1.00 with its image at 20,20 and origin at 108,108.
+[osuBootleg.touchgfx](../STM32/TouchGFX/osuBootleg.touchgfx) layers `menuBackground` (Box, RGB 12/14/30, 320 × 240 at 0,0), four hidden `ButtonWithLabel` widgets, `osuLogoButton` (Button, alpha 0, 176 × 176 at 72,32) and `osuHeartBeat` (TextureMapper, 216 × 216 at 52,12). Both logo widgets use the existing `Osu-Logo1.png`. The [runtime cursor](README.md#handheld-input) sits above the controls and below `fadeOverlay`. The nearest-neighbour mapper starts at scale 1.00 with its image at 20,20 and origin at 108,108.
 
-Each button is 110 × 50 at X = 140 and uses `__generated/alternate_theme_images_widgets_button_regular_height_50_tiny_round_normal.png` for both states. [texts.xml](../TouchGFX/assets/texts/texts.xml) supplies centered white `Typography1` labels.
+Each button is 110 × 50 at X = 140 and uses `__generated/alternate_theme_images_widgets_button_regular_height_50_tiny_round_normal.png` for both states. [texts.xml](../STM32/TouchGFX/assets/texts/texts.xml) supplies centered white `Typography1` labels.
 
 | Widget | Y | Text ID | Label |
 |---|---:|---|---|
@@ -23,7 +23,7 @@ Each button is 110 × 50 at X = 140 and uses `__generated/alternate_theme_images
 
 #### Source Code
 
-[MenuViewBase.cpp](../TouchGFX/generated/gui_generated/src/menu_screen/MenuViewBase.cpp) generates the widgets. [MenuView.hpp](../TouchGFX/gui/include/gui/menu_screen/MenuView.hpp) and [MenuView.cpp](../TouchGFX/gui/src/menu_screen/MenuView.cpp) bind `menuButtonCallback`. `handleButton()` toggles `Opening` or `Closing` on logo taps. `handleTickEvent()` feeds `cubicEaseOut` into `setMenuPosition()` for 15 ticks. The buttons move to X = 204 and alpha 255. The logo and its touch area move left 58 px. `setMenuButtonsTouchable()` enables the group once expanded.
+MenuViewBase.cpp (`TouchGFX/generated/gui_generated/src/menu_screen/MenuViewBase.cpp`) generates the widgets. [MenuView.hpp](../STM32/TouchGFX/gui/include/gui/menu_screen/MenuView.hpp) and [MenuView.cpp](../STM32/TouchGFX/gui/src/menu_screen/MenuView.cpp) bind `menuButtonCallback`. `handleButton()` toggles `Opening` or `Closing` on logo taps. `handleTickEvent()` feeds `cubicEaseOut` into `setMenuPosition()` for 15 ticks. The buttons move to X = 204 and alpha 255. The logo and its touch area move left 58 px. `setMenuButtonsTouchable()` enables the group once expanded. `handleTickEvent()` also updates the [17 × 17 outlined cursor](README.md#handheld-input). The logo and button hit regions stay unchanged. While the menu is active, `Model::previewing()` keeps the selected track playing on the S3. Returning to Standby ends the preview. SW1 uses the existing logo and button handlers. SW2 returns to the center without selecting a button.
 
 ## 3. Feature Details
 
@@ -45,7 +45,7 @@ The shared buttons use a custom action `openLibrary`. Interaction `Navigate` cha
 
 #### Source Code
 
-[MenuPresenter::enter()](../TouchGFX/gui/include/gui/menu_screen/MenuPresenter.hpp) calls `Model::enter()` with `Panel::None`, `Edit` or `Options`. The View then calls generated `openLibrary()`. Edit cycles each song's starting colour. Options toggles guide dots. These settings persist in RAM for this session. There is no chart editor.
+[MenuPresenter::enter()](../STM32/TouchGFX/gui/include/gui/menu_screen/MenuPresenter.hpp) calls `Model::enter()` with `Panel::None`, `Edit` or `Options`. The View then calls generated `openLibrary()`. Edit cycles each song's starting colour. Options toggles guide dots. These settings persist in RAM for this session. There is no chart editor.
 
 ### Exit
 
